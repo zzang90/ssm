@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>학생 번호 추첨기</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    background: #f4f1ea;
+    color: #222;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 24px 16px;
+  }
+  .wrap { width: 100%; max-width: 760px; }
+  h1 { font-size: 1.6rem; text-align: center; margin-bottom: 18px; }
+  .stage {
+    background: #fff;
+    border-radius: 20px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.08);
+    padding: 28px 20px;
+    text-align: center;
+  }
+  #result {
+    font-size: clamp(6rem, 28vw, 13rem);
+    font-weight: 800;
+    line-height: 1;
+    color: #1f6f5c;
+    font-variant-numeric: tabular-nums;
+    min-height: 1em;
+  }
+  #result.rolling { color: #aaa; }
+  #result.pop { animation: pop .45s ease; }
+  @keyframes pop { 0%{transform:scale(.6)} 60%{transform:scale(1.15)} 100%{transform:scale(1)} }
+  .unit { font-size: 1.3rem; color: #666; margin-top: 6px; min-height: 1.5em; }
+  .buttons { display: flex; gap: 10px; justify-content: center; margin-top: 22px; flex-wrap: wrap; }
+  button {
+    font: inherit; border: none; border-radius: 12px; cursor: pointer;
+    padding: 14px 26px; font-size: 1.15rem; font-weight: 700;
+  }
+  #drawBtn { background: #1f6f5c; color: #fff; min-width: 180px; }
+  #drawBtn:disabled { background: #9bb8b0; cursor: default; }
+  #resetBtn { background: #e6e1d6; color: #333; }
+  .options {
+    margin-top: 18px; display: flex; gap: 18px; justify-content: center;
+    flex-wrap: wrap; font-size: .95rem; align-items: center;
+  }
+  .options input[type=number] { width: 64px; padding: 4px 6px; font: inherit; border: 1px solid #ccc; border-radius: 6px; }
+  .panel {
+    background: #fff; border-radius: 16px; margin-top: 16px; padding: 18px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.05);
+  }
+  .panel h2 { font-size: 1rem; margin-bottom: 10px; display: flex; justify-content: space-between; }
+  .panel h2 small { font-weight: 400; color: #777; }
+  .grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
+  .cell {
+    aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+    border-radius: 8px; background: #eef5f2; font-weight: 700; cursor: pointer;
+    user-select: none; font-variant-numeric: tabular-nums; transition: background .15s;
+  }
+  .cell.drawn { background: #1f6f5c; color: #fff; }
+  .cell.absent { background: #eee; color: #bbb; text-decoration: line-through; }
+  .cell.flash { background: #f2c14e; color: #222; }
+  .hint { font-size: .85rem; color: #777; margin-top: 8px; }
+  #history { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; }
+  #history span { background: #f4f1ea; border-radius: 999px; padding: 4px 12px; font-weight: 700; }
+  #history .empty { background: none; color: #999; font-weight: 400; padding: 4px 0; }
+
+  /* 북 흔들림 */
+  .drum { font-size: 2.4rem; display: inline-block; height: 1.2em; }
+  .drum.beat { animation: beat .12s ease; }
+  @keyframes beat { 0%{transform:scale(1) rotate(0)} 50%{transform:scale(1.25) rotate(-8deg)} 100%{transform:scale(1) rotate(0)} }
+
+  /* 당첨 축하 화면 */
+  #celebrate {
+    position: fixed; inset: 0; z-index: 50;
+    background: radial-gradient(circle at center, rgba(255,247,214,.97), rgba(31,111,92,.95));
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    overflow: hidden; cursor: pointer;
+  }
+  #celebrate.show { display: flex; animation: fadein .3s ease; }
+  @keyframes fadein { from{opacity:0} to{opacity:1} }
+  .cel-title { font-size: clamp(1.6rem, 5vw, 2.8rem); font-weight: 800; color: #1f3d35; margin-bottom: 4px; }
+  .cel-num {
+    font-size: clamp(8rem, 34vw, 18rem); font-weight: 900; line-height: 1;
+    color: #d9480f; text-shadow: 0 6px 0 #fff, 0 10px 24px rgba(0,0,0,.25);
+    animation: bigpop .7s cubic-bezier(.2,1.6,.4,1);
+  }
+  @keyframes bigpop { 0%{transform:scale(0) rotate(-20deg)} 100%{transform:scale(1) rotate(0)} }
+  .cel-sub { font-size: clamp(1.4rem, 4vw, 2.2rem); font-weight: 800; color: #fff; margin-top: 8px; text-shadow: 0 2px 6px rgba(0,0,0,.3); }
+  .cel-close { position: absolute; bottom: 16px; color: rgba(255,255,255,.85); font-size: .95rem; }
+
+  .friends {
+    position: absolute; bottom: 48px; left: 0; right: 0;
+    display: flex; justify-content: space-around; align-items: flex-end; padding: 0 2vw;
+  }
+  .friend { position: relative; display: flex; flex-direction: column; align-items: center; animation: hop .5s ease-in-out infinite alternate; }
+  .friend .face { font-size: clamp(2.6rem, 7vw, 4.5rem); line-height: 1; }
+  .friend .hands { font-size: clamp(1.8rem, 5vw, 3rem); line-height: 1; animation: clap .22s ease-in-out infinite alternate; }
+  @keyframes hop { from{transform:translateY(0)} to{transform:translateY(-14px)} }
+  @keyframes clap { from{transform:scale(1) rotate(-10deg)} to{transform:scale(.75) rotate(10deg)} }
+  .friends.top { top: 24px; bottom: auto; }
+  .friends.top .friend { animation-direction: alternate-reverse; }
+  .clapword {
+    position: absolute; top: -1.6em; font-weight: 800; color: #fff; font-size: clamp(.8rem, 2vw, 1.1rem);
+    text-shadow: 0 1px 3px rgba(0,0,0,.4); white-space: nowrap; animation: wobble .4s ease-in-out infinite alternate;
+  }
+  @keyframes wobble { from{transform:rotate(-8deg)} to{transform:rotate(8deg)} }
+
+  .confetti { position: absolute; top: -20px; width: 10px; height: 16px; border-radius: 2px; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🎲 학생 번호 추첨기</h1>
+
+  <div class="stage">
+    <div class="drum" id="drum">🥁</div>
+    <div id="result">?</div>
+    <div class="unit" id="unit">버튼을 눌러 추첨하세요</div>
+    <div class="buttons">
+      <button id="drawBtn">추첨하기</button>
+      <button id="resetBtn">처음부터</button>
+    </div>
+    <div class="options">
+      <label>학생 수 <input type="number" id="total" min="1" max="100" value="30"> 명</label>
+      <label><input type="checkbox" id="noRepeat" checked> 이미 뽑힌 번호 제외</label>
+      <label><input type="checkbox" id="soundOn" checked> 소리 켜기</label>
+      <label><input type="checkbox" id="celebOn" checked> 축하 화면</label>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>번호판 <small id="remain"></small></h2>
+    <div class="grid" id="grid"></div>
+    <p class="hint">번호를 누르면 결석 처리되어 추첨에서 빠집니다. 다시 누르면 복구됩니다.</p>
+  </div>
+
+  <div class="panel">
+    <h2>추첨 기록</h2>
+    <div id="history"></div>
+  </div>
+</div>
+
+<div id="celebrate">
+  <div class="friends top" id="friendsTop"></div>
+  <div class="cel-title">🎉 당첨! 🎉</div>
+  <div class="cel-num" id="celNum">7</div>
+  <div class="cel-sub" id="celSub">7번 학생 축하해요!</div>
+  <div class="friends" id="friendsBottom"></div>
+  <div class="cel-close">화면을 누르면 닫혀요</div>
+</div>
+
+<script>
+  const resultEl = document.getElementById('result');
+  const unitEl = document.getElementById('unit');
+  const drawBtn = document.getElementById('drawBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const totalEl = document.getElementById('total');
+  const noRepeatEl = document.getElementById('noRepeat');
+  const gridEl = document.getElementById('grid');
+  const remainEl = document.getElementById('remain');
+  const historyEl = document.getElementById('history');
+
+  let total = 30;
+  let drawn = [];          // 뽑힌 순서
+  let absent = new Set();  // 결석
+  let rolling = false;
+
+  /* ---------- 소리 (파일 없이 브라우저에서 직접 합성) ---------- */
+  const soundOnEl = document.getElementById('soundOn');
+  const celebOnEl = document.getElementById('celebOn');
+  const drumEl = document.getElementById('drum');
+  let ctx = null;
+  let noiseBuf = null;
+
+  function audio() {
+    if (!soundOnEl.checked) return null;
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+
+  // 둥! 하는 북 한 번
+  function drumHit(strength = 1, t0) {
+    const a = audio(); if (!a) return;
+    const t = t0 ?? a.currentTime;
+    // 낮은 울림
+    const osc = a.createOscillator();
+    const og = a.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(150, t);
+    osc.frequency.exponentialRampToValueAtTime(55, t + 0.25);
+    og.gain.setValueAtTime(0.9 * strength, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+    osc.connect(og).connect(a.destination);
+    osc.start(t); osc.stop(t + 0.4);
+    // 북 가죽 소리
+    const n = a.createBufferSource();
+    n.buffer = noiseBuf;
+    const f = a.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 0.8;
+    const ng = a.createGain();
+    ng.gain.setValueAtTime(0.35 * strength, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    n.connect(f).connect(ng).connect(a.destination);
+    n.start(t, Math.random() * 0.5); n.stop(t + 0.15);
+  }
+
+  // 마지막 "쾅! 챙~"
+  function finale() {
+    const a = audio(); if (!a) return;
+    const t = a.currentTime;
+    drumHit(1.4, t);
+    const n = a.createBufferSource();
+    n.buffer = noiseBuf;
+    const f = a.createBiquadFilter();
+    f.type = 'highpass'; f.frequency.value = 5000;
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.4);
+    n.connect(f).connect(g).connect(a.destination);
+    n.start(t); n.stop(t + 1.5);
+  }
+
+  // 짝짝짝 박수 소리 (여러 명이 치는 느낌)
+  function applause(seconds = 3) {
+    const a = audio(); if (!a) return;
+    const start = a.currentTime + 0.15;
+    const count = Math.floor(seconds * 45);
+    for (let i = 0; i < count; i++) {
+      const t = start + Math.random() * seconds;
+      const fade = 1 - (t - start) / seconds * 0.7;
+      const n = a.createBufferSource();
+      n.buffer = noiseBuf;
+      const f = a.createBiquadFilter();
+      f.type = 'bandpass'; f.frequency.value = 1200 + Math.random() * 1800; f.Q.value = 1.2;
+      const g = a.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.25 * fade, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      n.connect(f).connect(g).connect(a.destination);
+      n.start(t, Math.random() * 0.8); n.stop(t + 0.07);
+    }
+  }
+
+  /* ---------- 축하 화면 ---------- */
+  const celEl = document.getElementById('celebrate');
+  const faces = ['🧒','👦','👧','🧑','👦🏻','👧🏻','🧒🏽','👦🏽','👧🏽','🧑🏻'];
+  const words = ['축하해!', '와~!', '짝짝짝', '대박!', '최고!', '멋져!'];
+  let celTimer = null;
+
+  function makeFriends(el, howMany) {
+    el.innerHTML = '';
+    for (let i = 0; i < howMany; i++) {
+      const fr = document.createElement('div');
+      fr.className = 'friend';
+      fr.style.animationDelay = (Math.random() * 0.5) + 's';
+      const word = Math.random() < 0.6
+        ? `<div class="clapword">${words[randInt(words.length)]}</div>` : '';
+      fr.innerHTML = `${word}<div class="face">${faces[randInt(faces.length)]}</div>
+        <div class="hands" style="animation-delay:${Math.random() * 0.2}s">👏</div>`;
+      el.appendChild(fr);
+    }
+  }
+
+  function confetti() {
+    const colors = ['#f2c14e', '#d9480f', '#1f6f5c', '#4dabf7', '#e64980', '#fff'];
+    for (let i = 0; i < 90; i++) {
+      const c = document.createElement('div');
+      c.className = 'confetti';
+      c.style.left = Math.random() * 100 + 'vw';
+      c.style.background = colors[randInt(colors.length)];
+      c.style.animationDuration = (2.2 + Math.random() * 2.5) + 's';
+      c.style.animationDelay = (Math.random() * 1.2) + 's';
+      celEl.appendChild(c);
+    }
+  }
+
+  function showCelebration(n) {
+    document.getElementById('celNum').textContent = n;
+    document.getElementById('celSub').textContent = `${n}번 학생 축하해요!`;
+    celEl.querySelectorAll('.confetti').forEach(c => c.remove());
+    const per = window.innerWidth < 600 ? 4 : 7;
+    makeFriends(document.getElementById('friendsTop'), per);
+    makeFriends(document.getElementById('friendsBottom'), per);
+    confetti();
+    celEl.classList.add('show');
+    clearTimeout(celTimer);
+    celTimer = setTimeout(hideCelebration, 5000);
+  }
+
+  function hideCelebration() {
+    celEl.classList.remove('show');
+    clearTimeout(celTimer);
+  }
+  celEl.onclick = hideCelebration;
+
+  function randInt(n) {
+    // 균등한 무작위 정수 0..n-1
+    if (window.crypto && crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / n) * n;
+      do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+      return buf[0] % n;
+    }
+    return Math.floor(Math.random() * n);
+  }
+
+  function candidates() {
+    const list = [];
+    for (let i = 1; i <= total; i++) {
+      if (absent.has(i)) continue;
+      if (noRepeatEl.checked && drawn.includes(i)) continue;
+      list.push(i);
+    }
+    return list;
+  }
+
+  function render() {
+    gridEl.innerHTML = '';
+    for (let i = 1; i <= total; i++) {
+      const c = document.createElement('div');
+      c.className = 'cell';
+      c.textContent = i;
+      c.dataset.n = i;
+      if (absent.has(i)) c.classList.add('absent');
+      else if (drawn.includes(i)) c.classList.add('drawn');
+      c.onclick = () => {
+        if (rolling) return;
+        absent.has(i) ? absent.delete(i) : absent.add(i);
+        render();
+      };
+      gridEl.appendChild(c);
+    }
+    const left = candidates().length;
+    remainEl.textContent = `추첨 가능 ${left}명 · 결석 ${absent.size}명`;
+    drawBtn.disabled = rolling || left === 0;
+    if (!rolling && left === 0) drawBtn.textContent = '모두 뽑았어요';
+    else if (!rolling) drawBtn.textContent = '추첨하기';
+
+    historyEl.innerHTML = drawn.length
+      ? drawn.map((n, i) => `<span>${i + 1}. ${n}번</span>`).join('')
+      : '<span class="empty">아직 추첨한 번호가 없습니다</span>';
+  }
+
+  function draw() {
+    const list = candidates();
+    if (!list.length || rolling) return;
+    rolling = true;
+    drawBtn.disabled = true;
+    drawBtn.textContent = '두구두구…';
+    resultEl.classList.remove('pop');
+    resultEl.classList.add('rolling');
+    unitEl.textContent = '';
+
+    const pick = list[randInt(list.length)];
+    let step = 0;
+    const steps = 30;
+    let delay = 45;
+
+    function tick() {
+      const n = list[randInt(list.length)];
+      resultEl.textContent = n;
+      drumHit(0.6 + 0.4 * (step / steps));
+      drumEl.classList.remove('beat'); void drumEl.offsetWidth; drumEl.classList.add('beat');
+      document.querySelectorAll('.cell.flash').forEach(el => el.classList.remove('flash'));
+      const cell = gridEl.querySelector(`[data-n="${n}"]`);
+      if (cell) cell.classList.add('flash');
+      step++;
+      if (step < steps) {
+        delay *= 1.09;
+        setTimeout(tick, delay);
+      } else {
+        document.querySelectorAll('.cell.flash').forEach(el => el.classList.remove('flash'));
+        resultEl.textContent = pick;
+        resultEl.classList.remove('rolling');
+        void resultEl.offsetWidth;
+        resultEl.classList.add('pop');
+        unitEl.textContent = `${pick}번 학생!`;
+        drawn.push(pick);
+        finale();
+        setTimeout(() => {
+          applause(3);
+          if (celebOnEl.checked) showCelebration(pick);
+          rolling = false;
+          render();
+        }, 350);
+      }
+    }
+    tick();
+  }
+
+  drawBtn.onclick = draw;
+  document.addEventListener('keydown', e => {
+    if ((e.code === 'Space' || e.code === 'Enter') && e.target.tagName !== 'INPUT') {
+      e.preventDefault();
+      if (celEl.classList.contains('show')) hideCelebration();
+      else draw();
+    }
+    if (e.code === 'Escape') hideCelebration();
+  });
+
+  resetBtn.onclick = () => {
+    if (rolling) return;
+    drawn = [];
+    resultEl.textContent = '?';
+    resultEl.classList.remove('pop');
+    unitEl.textContent = '버튼을 눌러 추첨하세요';
+    render();
+  };
+
+  totalEl.onchange = () => {
+    let v = parseInt(totalEl.value, 10);
+    if (isNaN(v) || v < 1) v = 1;
+    if (v > 100) v = 100;
+    totalEl.value = v;
+    total = v;
+    drawn = drawn.filter(n => n <= total);
+    absent = new Set([...absent].filter(n => n <= total));
+    render();
+  };
+
+  noRepeatEl.onchange = render;
+  render();
+</script>
+</body>
+</html>
